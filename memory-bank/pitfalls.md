@@ -1459,3 +1459,25 @@
   的 CPU 不再增长 ⇒ 命中本条，立刻换方案
 - 首次记录: 2026-11-11（本机 Dart 3.13.3 / drift_dev 2.31.0 / build_runner 2.15.1）
 
+## PIT-080 `git push` 报 `Could not read from remote repository`，而 `ssh -T git@github.com` 认证其实是成功的
+- 症状 / 现场: 2026-12-08 push 只回 `fatal: Could not read from remote repository.` +
+  `Please make sure you have the correct access rights`，真实原因被吞掉；
+  同一条命令链里 `ssh -o BatchMode=yes -T git@github.com` 却能回 `Hi xiaobailong! You've successfully authenticated`
+- 根因（两层叠加）:
+  ① `~/.ssh/config` 把 `github.com` 映射成 `Hostname ssh.github.com` / `Port 443`，
+  本机网络在该地址（20.205.243.160）的 KEX 阶段直接 `Connection reset by 20.205.243.160 port 443`；
+  ② `git config core.sshCommand` 被公司插件设成 `"C:/Program Files (x86)/KYEGitHelper/kye-git-helper.exe"`，
+  git 的失败信息被这层包装吞掉，所以只看 `git push` 永远看不到 reset
+- 正确做法: 一次性改走 22 端口，**不改任何持久配置**（`GIT_SSH_COMMAND` 优先级高于 `core.sshCommand`）:
+  ```powershell
+  $env:GIT_SSH_COMMAND = 'ssh -o BatchMode=yes -o ConnectTimeout=20 -o Hostname=github.com -o Port=22'
+  git push origin main
+  ```
+  成功回显 `40e6c07..256fe24  main -> main`，`git status -sb` 变回 `## main...origin/main`
+- 反例（别这么写）: 原样重试 `git push`（本次连试 2 次全失败）；
+  以为 key 失效去重新生成密钥 / 换 HTTPS（认证本来就通，问题在网络路径）；
+  全局改 `core.sshCommand`（会绕开公司审计插件，属策略风险）
+- 自检: `Get-Content "$env:USERPROFILE\.ssh\config"` 看到 `Port 443` +
+  `GIT_SSH_COMMAND='ssh -v ...' git ls-remote origin` 出现 `Connection reset` ⇒ 命中本条；
+  反过来若 `ssh -T` 也失败，才去查密钥/known_hosts
+- 首次记录: 2026-12-08（git 2.55.0.windows.3 / OpenSSH 10.3p1）

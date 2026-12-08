@@ -218,6 +218,7 @@
 | 左右滑快进偶尔变成上下滑调音量 / 横竖滑方向误判怎么调阈值 | `ISSUE-051`、`ADR-055`（修订 2026-12-08） |
 | 相册列表要显示文件大小 / 名称太长被截断（中间省略） / 可见库大小从哪来 / 格式化口径统一在哪 | `ADR-056` |
 | `dart run build_runner` / `dart pub deps` 挂死、输出 0 字节（codegen 不可用） | `PIT-079`、`ADR-054` |
+| `git push` 报 `Could not read from remote repository` 但 `ssh -T git@github.com` 认证正常 | `PIT-080`（`~/.ssh/config` 走 `ssh.github.com:443` 被 reset；改走 `github.com:22`） |
 
 
 
