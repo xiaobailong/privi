@@ -72,6 +72,16 @@
   —— 本次开局 `FreeCommitMB=6289` 仍崩；同时把内存预算收紧：
   `org.gradle.jvmargs` `-Xmx4G`→`-Xmx3G`、`kotlin.daemon.jvmargs` `-Xmx2G`→`-Xmx1G`，
   并在构建前用 `-StopDaemons` 回收残留 Kotlin 守护进程（本次回收 580MB）
+- 2026-12-08 调整（第 4 次复发，`hs_err_pid1552.log`，见 `ISSUE-004` 该日复发记录）:
+  3G 堆 + 1G Metaspace 在本机已无余量（崩溃前 `FreeCommitMB=4065`，仍 `mmap failed for G1 virtual space`），
+  按历史「下一步」继续收紧并**首次验证成功**（`assembleRelease` 121.5s 出包）:
+  `-Xmx2560m`、`-XX:MaxMetaspaceSize=768m`、`-XX:ReservedCodeCacheSize=256m`、
+  `kotlin.daemon.jvmargs -Xmx768m`，并新增 `org.gradle.workers.max=4`（默认 = 16 核）。
+  依据: 历史崩溃日志里堆实际只用到 1.4G/3G、Metaspace 315M/1G ⇒ 降预留不影响 R8 正常完成；
+  降 worker 数是压 R8/AAPT2 并行原生内存峰值，本项目模块小、不影响耗时（121s 与历史 250~300s 相当或更快）。
+- 影响 / 约束（2026-12-08 补充）: **不要把这些值调回去**；`workers.max` 一旦调高，
+  R8 阶段峰值内存会回升，本机（28G 物理 + 32G 页面文件，日常已被 IDE/浏览器/网盘占掉 40G+ 提交）
+  极易再次触发同一崩溃。
 
 ## ADR-007 Release 发布用 `gh` CLI；前置条件不满足一律「跳过」，不算构建失败
 - 日期: 2026-09-22 | 状态: 已采纳

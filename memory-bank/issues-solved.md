@@ -169,6 +169,35 @@
   不要把这个旧包当成新产物（`ISSUE-007`）。
 - 最近复核: 2026-11-10 19:31（**复发，仍未修复**；同一天 3 次：18:23 / 18:30 / 19:31）
 
+### 复发记录 2026-12-08 19:57（第 4 次；本轮按「下一步」收紧预算后**构建成功**）
+- 现场: `scripts\build.bat`（完整构建）走到 `[5/7] flutter build apk` 的 `assembleRelease` **161s** 崩：
+  `Gradle build daemon disappeared unexpectedly` + `JVM crash log found: android/hs_err_pid1552.log`；
+  `build\build_exit.log` = `BUILD_FAILED=1 WMI_FAILED=0 NEW_VER=1.1.8`，根目录只剩旧 `privi-1.1.7.apk`（`ISSUE-007` 陷阱）。
+- 崩溃日志（`android\hs_err_pid1552.log`）关键行:
+  ```
+  # Native memory allocation (mmap) failed to map 738197504 bytes for G1 virtual space
+  #  Out of Memory Error (os_windows.cpp:3604), pid=1552
+  TotalPageFile size 61125M (AvailPageFile size 286M)
+  Time: Tue Dec  8 19:57:41 2026 elapsed time: 161.076343 seconds
+  Heap Initial Capacity: 446M ; Metaspace used 336391K, committed 340032K, reserved 1179648K
+  ```
+  ⇒ 与 09-22 17:36 的「G1 virtual space 预留失败」同型：堆**扩张**时整机提交内存已耗尽，不是堆溢出、不是代码问题。
+- 构建前内存（`build\mem_report.log` 19:54）：`MEM OK FreePhysMB=3166 FreeCommitMB=4065 CommitLimitMB=59454`
+  ⇒ 第 **4** 次印证「`MEM OK` 不是安全保证」。
+- 本次定位到真正的压力源（`Get-Process` 全量聚合，实测）: 424 个进程共提交 **42.5G**，其中 chrome 27 个 5.0G、
+  VS Code 16 个 4.8G、idea64 3.5G、BaiduNetdiskUnite 2.2G、cef_server 2.0G…物理 28G 只剩 4.8G 空闲；
+  崩溃时 Gradle 还要 3G 堆 + 1G Metaspace + 384M CodeCache + R8 原生内存 ⇒ 余量根本不够。
+- 处置（`ISSUE-004` 的「下一步」终于落地，见 `ADR-006` 2026-12-08 调整）:
+  ① `android/gradle.properties`：`-Xmx3G`→**2560m**、`MaxMetaspaceSize 1G`→**768m**、`ReservedCodeCacheSize 384m`→**256m**；
+  ② `kotlin.daemon.jvmargs` `-Xmx1G`→**768m**；③ 新增 `org.gradle.workers.max=4`（默认 16，R8/AAPT2 并行峰值随之下调）；
+  ④ 构建前 `Stop-Process` 掉上次崩溃残留的 Kotlin 守护进程（pid 36088，约 850MB，起于 19:56）。
+- **结果（成功，可作模板）**: 2026-12-08 20:03 `scripts\build.bat gradle`，开局 `MEM OK FreeCommitMB=5523`，
+  `assembleRelease` **121.5s** 走完并产出 `app-release.apk`（128762609 字节）；`aapt2 dump badging` 核对
+  `versionCode='10108' versionName='1.1.8'`，已按 `ADR-008` 复制为根目录 `privi-1.1.8.apk` + 同名 `.sha256`。
+- 结论 / 下次怎么做: 本机（28G 物理、日常 IDE+浏览器+网盘占掉 40G+ 提交）**不要再把 `-Xmx` 调回 3G/4G**；
+  连崩两次就先关 chrome/VS Code 大头进程或调大页面文件，再跑 `build.bat gradle` 验证编译，
+  最后补 `build.bat release` 发布（`gradle` 模式不递增版本、不发布，适合只想拿产物）。
+
 ## ISSUE-005 版本号漂移：`.BUILD_NUM` 涨了但 `pubspec.yaml` 没变
 - 状态: 已修复
 - 症状 / 现场: 打出来的 APK versionCode 是旧的；历史上多次「版本号漂移」
